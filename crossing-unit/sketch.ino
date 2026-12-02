@@ -98,7 +98,7 @@ void publishStatus(const char* st, const char* reason = nullptr) {
   JsonDocument d;
   d["state"] = st;
   if (reason != nullptr) d["reason"] = reason;
-  publishJson(TOP_STATUS, d, false);  // crossing-status is NOT retained
+  publishJson(TOP_STATUS, d, true);   // crossing-status is retained
 }
 
 void publishBarrier(const char* pos) {

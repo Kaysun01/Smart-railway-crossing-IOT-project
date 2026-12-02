@@ -284,32 +284,26 @@ void loop() {
   updateLightsAndBuzzer();
   updateServo();
 
-  unsigned long elapsed = millis() - stateStartMs;
-
   // WARNING -> LOWERING after warning_s
-  if (state == WARNING && elapsed >= (unsigned long)warningS * 1000UL) {
+  if (state == WARNING && (millis() - stateStartMs) >= (unsigned long)warningS * 1000UL) {
     Serial.printf("[cycle %d] DECISION: warning elapsed -> LOWERING barrier\n", cycleNo);
     setState(LOWERING);
     publishBarrier("moving");
-  }
-
-  // LOWERING -> SAFE (if down confirmed) or FAULT (if timeout_s expires)
-  if (state == LOWERING) {
+  } else if (state == LOWERING) {
+    // LOWERING -> SAFE (if down confirmed) or FAULT (if timeout_s expires)
     if (isBarrierDown()) {
       Serial.printf("[cycle %d] DECISION: barrier confirmed down -> SAFE\n", cycleNo);
       publishBarrier("down");
       setState(SAFE);
       publishStatus("safe");
-    } else if (elapsed >= (unsigned long)timeoutS * 1000UL) {
+    } else if ((millis() - stateStartMs) >= (unsigned long)timeoutS * 1000UL) {
       Serial.printf("[cycle %d] DECISION: barrier timeout (jam=%s) -> FAULT\n",
                     cycleNo, isJammed() ? "ON" : "OFF");
       setState(FAULT);
       publishStatus("fault", "barrier_timeout");
     }
-  }
-
-  // RAISING -> OPEN once barrier reaches 90 deg
-  if (state == RAISING && servoAngle >= ANGLE_UP) {
+  } else if (state == RAISING && servoAngle >= ANGLE_UP) {
+    // RAISING -> OPEN once barrier reaches 90 deg
     Serial.printf("[cycle %d] DECISION: barrier confirmed up -> OPEN\n", cycleNo);
     publishBarrier("up");
     setState(OPEN);

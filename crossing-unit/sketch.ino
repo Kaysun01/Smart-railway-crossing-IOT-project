@@ -22,6 +22,7 @@ const int PIN_JAM    = 33;  // Slide switch to GND (INPUT_PULLUP): LOW = JAM ON
 
 // Barrier angles and timing
 const int ANGLE_UP   = 90;
+const int ANGLE_JAM  = 45;
 const int ANGLE_DOWN = 0;
 const unsigned long SERVO_STEP_MS = 22;   // ~2 s for 90 degrees (non-blocking)
 const unsigned long BLINK_MS      = 500;  // Alternate red lights every 500 ms
@@ -29,6 +30,7 @@ const unsigned long BLINK_MS      = 500;  // Alternate red lights every 500 ms
 // Topics (see docs/message-contract.md)
 #define BASE "/test/crossing-0/"
 const char* TOP_REQ          = BASE "crossing-req";
+const char* TOP_TRAIN        = BASE "train-sensor";
 const char* TOP_BARRIER      = BASE "barrier-sensor";
 const char* TOP_STATUS       = BASE "crossing-status";
 const char* TOP_SETPOINT     = BASE "setpoint";
@@ -54,6 +56,7 @@ unsigned long lastServoMs  = 0;
 unsigned long lastBlinkMs  = 0;
 unsigned long lastMqttTry  = 0;
 bool ledPhase = false;
+bool jamPrinted = false;
 
 // ---------- Helpers ----------
 unsigned long nowTs() {
@@ -73,6 +76,7 @@ bool isBarrierDown() {
 void setState(State s) {
   state = s;
   stateStartMs = millis();
+  if (s == LOWERING) jamPrinted = false;
   if (s != WARNING) noTone(PIN_BUZZER);
   if (s == OPEN) {
     digitalWrite(PIN_LED1, LOW);
@@ -143,6 +147,14 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
     return;
   }
 
+  if (strcmp(topic, TOP_TRAIN) == 0) {
+    const char* ev = d["event"] | "";
+    if (strcmp(ev, "exit") == 0) {
+      startOpen("train-sensor exit");
+    }
+    return;
+  }
+
   if (strcmp(topic, TOP_OVERRIDE) == 0) {
     const char* cmd = d["cmd"] | "";
     if (strcmp(cmd, "force_close") == 0) {
@@ -195,6 +207,7 @@ void ensureMqtt() {
     Serial.println("connected");
     mqtt.publish(TOP_CROSS_ONLINE, "online", true);
     mqtt.subscribe(TOP_REQ, 1);
+    mqtt.subscribe(TOP_TRAIN, 1);
     mqtt.subscribe(TOP_SETPOINT, 1);
     mqtt.subscribe(TOP_OVERRIDE, 1);
   } else {
@@ -224,9 +237,15 @@ void updateServo() {
   if (millis() - lastServoMs < SERVO_STEP_MS) return;
   lastServoMs = millis();
 
-  if (state == LOWERING && servoAngle > ANGLE_DOWN) {
-    servoAngle--;
-    barrier.write(servoAngle);
+  if (state == LOWERING) {
+    int targetAngle = isJammed() ? ANGLE_JAM : ANGLE_DOWN;
+    if (servoAngle > targetAngle) {
+      servoAngle--;
+      barrier.write(servoAngle);
+    } else if (isJammed() && servoAngle == ANGLE_JAM && !jamPrinted) {
+      Serial.printf("[cycle %d] barrier stuck at 45 deg (JAM)\n", cycleNo);
+      jamPrinted = true;
+    }
   } else if (state == RAISING && servoAngle < ANGLE_UP) {
     servoAngle++;
     barrier.write(servoAngle);

@@ -205,8 +205,8 @@
     "type": "function",
     "z": "rc_tab",
     "name": "Route, log & measure",
-    "func": "// Routes every railway MQTT message to the right dashboard widget,\n// keeps an event log (newest first) and measures timings.\nconst t = msg.topic.replace('/test/crossing-0/', '');\nconst p = msg.payload;\nconst s = (typeof p === 'object') ? JSON.stringify(p) : String(p);\nconst now = Date.now();\n\n// Event log: use the time the dashboard RECEIVED the message (unit clocks may differ)\nlet log = context.get('log') || [];\nlog.unshift({ time: new Date(now).toLocaleTimeString('en-GB'), topic: t, message: s });\nif (log.length > 50) log = log.slice(0, 50);\ncontext.set('log', log);\n\nconst out = new Array(10).fill(null);\nout[6] = { payload: log };\n\nif (t === 'train-sensor') {\n    out[0] = { payload: p.event === 'approach'\n        ? `APPROACHING ${p.speed} km/h, ETA ${p.eta} s (train #${p.cycle})`\n        : `PASSED (train #${p.cycle})` };\n} else if (t === 'barrier-sensor') {\n    const pos = String(p.pos || '').toUpperCase();\n    out[1] = { payload: pos };\n    if (pos === 'MOVING') {\n        const w = context.get('warnAt');\n        if (w) {\n            out[7] = { payload: ((now - w) / 1000).toFixed(1) + ' s' };\n            context.set('warnAt', null);\n        }\n        context.set('lowerAt', now);\n    } else if (pos === 'DOWN') {\n        const l = context.get('lowerAt');\n        if (l) out[8] = { payload: ((now - l) / 1000).toFixed(1) + ' s' };\n        context.set('lowerAt', null);\n    } else {\n        context.set('lowerAt', null);\n    }\n} else if (t === 'crossing-status') {\n    const st = String(p.state || '').toUpperCase();\n    out[2] = { payload: st === 'FAULT' ? `FAULT (${p.reason || 'unknown'})` : st };\n    if (st === 'WARNING') context.set('warnAt', now);\n} else if (t === 'signal-status') {\n    out[3] = { payload: String(p.aspect || '').toUpperCase() };\n} else if (t === 'track-unit/online') {\n    out[4] = { payload: s.toUpperCase() };\n} else if (t === 'crossing-unit/online') {\n    out[5] = { payload: s.toUpperCase() };\n} else if (t === 'setpoint') {\n    const sp = context.get('sp') || { warning_s: 8, timeout_s: 5 };\n    if (p.warning_s !== undefined) sp.warning_s = p.warning_s;\n    if (p.timeout_s !== undefined) sp.timeout_s = p.timeout_s;\n    context.set('sp', sp);\n    out[9] = { payload: `warning ${sp.warning_s} s, timeout ${sp.timeout_s} s` };\n}\nreturn out;",
-    "outputs": 10,
+    "func": "// Routes every railway MQTT message to the right dashboard widget,\n// keeps an event log (newest first) and measures timings.\nconst t = msg.topic.replace('/test/crossing-0/', '');\nconst p = msg.payload;\nconst s = (typeof p === 'object') ? JSON.stringify(p) : String(p);\nconst now = Date.now();\n\n// Event log: use the time the dashboard RECEIVED the message (unit clocks may differ)\nlet log = context.get('log') || [];\nlog.unshift({ time: new Date(now).toLocaleTimeString('en-GB'), topic: t, message: s });\nif (log.length > 50) log = log.slice(0, 50);\ncontext.set('log', log);\n\nconst out = new Array(11).fill(null);\nout[6] = { payload: log };\n\nif (t === 'train-sensor') {\n    out[0] = { payload: p.event === 'approach'\n        ? `APPROACHING ${p.speed} km/h, ETA ${p.eta} s (train #${p.cycle})`\n        : `PASSED (train #${p.cycle})` };\n} else if (t === 'barrier-sensor') {\n    const pos = String(p.pos || '').toUpperCase();\n    out[1] = { payload: pos };\n    if (pos === 'MOVING') {\n        const w = context.get('warnAt');\n        if (w) {\n            out[7] = { payload: ((now - w) / 1000).toFixed(1) + ' s' };\n            context.set('warnAt', null);\n        }\n        context.set('lowerAt', now);\n    } else if (pos === 'DOWN') {\n        const l = context.get('lowerAt');\n        if (l) out[8] = { payload: ((now - l) / 1000).toFixed(1) + ' s' };\n        context.set('lowerAt', null);\n    } else {\n        context.set('lowerAt', null);\n    }\n} else if (t === 'crossing-status') {\n    const st = String(p.state || '').toUpperCase();\n    out[2] = { payload: st === 'FAULT' ? `FAULT (${p.reason || 'unknown'})` : st };\n    if (st === 'WARNING') context.set('warnAt', now);\n} else if (t === 'signal-status') {\n    out[3] = { payload: String(p.aspect || '').toUpperCase() };\n} else if (t === 'track-unit/online') {\n    out[4] = { payload: s.toUpperCase() };\n} else if (t === 'crossing-unit/online') {\n    out[5] = { payload: s.toUpperCase() };\n} else if (t === 'obstacle-sensor') {\n    out[10] = { payload: p.obstacle ? `OBSTACLE ${p.distance_cm} cm` : `CLEAR ${p.distance_cm} cm` };\n} else if (t === 'setpoint') {\n    const sp = context.get('sp') || { warning_s: 8, timeout_s: 5 };\n    if (p.warning_s !== undefined) sp.warning_s = p.warning_s;\n    if (p.timeout_s !== undefined) sp.timeout_s = p.timeout_s;\n    context.set('sp', sp);\n    out[9] = { payload: `warning ${sp.warning_s} s, timeout ${sp.timeout_s} s` };\n}\nreturn out;",
+    "outputs": 11,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
@@ -244,6 +244,9 @@
       ],
       [
         "rc_w_sp"
+      ],
+      [
+        "rc_w_obst"
       ]
     ]
   },
@@ -259,7 +262,7 @@
     "width": 0,
     "height": 0,
     "head": "",
-    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Train</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Train</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
     "storeOutMessages": true,
     "passthru": false,
     "resendOnRefresh": true,
@@ -283,7 +286,7 @@
     "width": 0,
     "height": 0,
     "head": "",
-    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Barrier</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Barrier</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
     "storeOutMessages": true,
     "passthru": false,
     "resendOnRefresh": true,
@@ -307,7 +310,7 @@
     "width": 0,
     "height": 0,
     "head": "",
-    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Crossing state</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Crossing state</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
     "storeOutMessages": true,
     "passthru": false,
     "resendOnRefresh": true,
@@ -331,7 +334,7 @@
     "width": 0,
     "height": 0,
     "head": "",
-    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Train signal</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Train signal</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
     "storeOutMessages": true,
     "passthru": false,
     "resendOnRefresh": true,
@@ -355,7 +358,7 @@
     "width": 0,
     "height": 0,
     "head": "",
-    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Track unit</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Track unit</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
     "storeOutMessages": true,
     "passthru": false,
     "resendOnRefresh": true,
@@ -379,7 +382,7 @@
     "width": 0,
     "height": 0,
     "head": "",
-    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Crossing unit</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Crossing unit</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
     "storeOutMessages": true,
     "passthru": false,
     "resendOnRefresh": true,
@@ -387,6 +390,30 @@
     "className": "",
     "x": 700,
     "y": 240,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "rc_w_obst",
+    "type": "ui-template",
+    "z": "rc_tab",
+    "group": "rc_g_status",
+    "page": "",
+    "ui": "",
+    "name": "Obstacle sensor",
+    "order": 7,
+    "width": 0,
+    "height": 0,
+    "head": "",
+    "format": "<template>\n<div style=\"display:flex;justify-content:space-between;align-items:center;padding:4px 0\">\n<span style=\"font-weight:500\">Obstacle sensor</span>\n<span :style=\"{background: colour(msg.payload), color:'#fff', padding:'4px 12px', borderRadius:'6px', fontWeight:'600'}\">{{ msg.payload || '-' }}</span>\n</div>\n</template>\n<script>\nexport default {\n  methods: {\n    colour(v) {\n      v = String(v || '');\n      if (v.startsWith('FAULT') || v.startsWith('OBSTACLE') || v === 'RED' || v === 'OFFLINE') return '#c62828';\n      if (v === 'SAFE' || v === 'GREEN' || v === 'ONLINE' || v === 'OPEN' || v === 'UP' || v.startsWith('PASSED') || v.startsWith('CLEAR')) return '#2e7d32';\n      if (v === '' || v === '-') return '#757575';\n      return '#ef6c00';\n    }\n  }\n}\n</script>",
+    "storeOutMessages": true,
+    "passthru": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 710,
+    "y": 440,
     "wires": [
       []
     ]

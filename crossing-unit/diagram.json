@@ -10,7 +10,8 @@
     { "type": "wokwi-resistor", "id": "r1", "top": 120, "left": 200, "rotate": 90, "attrs": { "value": "220" } },
     { "type": "wokwi-resistor", "id": "r2", "top": 120, "left": 260, "rotate": 90, "attrs": { "value": "220" } },
     { "type": "wokwi-buzzer", "id": "buzzer", "top": 180, "left": 220, "attrs": { "volume": "0.5" } },
-    { "type": "wokwi-slide-switch", "id": "swJam", "top": 40, "left": -180, "attrs": {} }
+    { "type": "wokwi-slide-switch", "id": "swJam", "top": 40, "left": -180, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "ultrasonic", "top": -120, "left": 380, "attrs": {} }
   ],
   "connections": [
     [ "esp:TX", "$serialMonitor:RX", "", [] ],
@@ -27,7 +28,11 @@
     [ "esp:25", "buzzer:2", "purple", [] ],
     [ "buzzer:1", "esp:GND.2", "black", [] ],
     [ "swJam:2", "esp:33", "blue", [] ],
-    [ "swJam:3", "esp:GND.1", "black", [] ]
+    [ "swJam:3", "esp:GND.1", "black", [] ],
+    [ "ultrasonic:VCC", "esp:5V", "red", [] ],
+    [ "ultrasonic:GND", "esp:GND.1", "black", [] ],
+    [ "ultrasonic:TRIG", "esp:5", "green", [] ],
+    [ "ultrasonic:ECHO", "esp:19", "cyan", [] ]
   ],
   "dependencies": {}
 }

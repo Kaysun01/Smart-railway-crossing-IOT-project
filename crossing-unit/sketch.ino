@@ -19,6 +19,8 @@ const int PIN_BUZZER = 25;
 const int PIN_LED1   = 26;
 const int PIN_LED2   = 27;
 const int PIN_JAM    = 33;  // Slide switch to GND (INPUT_PULLUP): LOW = JAM ON
+const int PIN_TRIG   = 5;
+const int PIN_ECHO   = 19;
 
 // Barrier angles and timing
 const int ANGLE_UP   = 90;
@@ -27,11 +29,20 @@ const int ANGLE_DOWN = 0;
 const unsigned long SERVO_STEP_MS = 22;   // ~2 s for 90 degrees (non-blocking)
 const unsigned long BLINK_MS      = 500;  // Alternate red lights every 500 ms
 
+// Obstacle sensor (HC-SR04)
+const float OBSTACLE_CM              = 100.0f;
+const unsigned long OBSTACLE_SAMPLE_MS = 100;
+const unsigned long OBSTACLE_PUB_MS    = 1000;
+const unsigned long ECHO_TIMEOUT_US    = 30000;
+const float TIMEOUT_DIST_CM            = 400.0f;
+const int OBSTACLE_AVG_N               = 5;
+
 // Topics (see docs/message-contract.md)
 #define BASE "/test/crossing-0/"
 const char* TOP_REQ          = BASE "crossing-req";
 const char* TOP_TRAIN        = BASE "train-sensor";
 const char* TOP_BARRIER      = BASE "barrier-sensor";
+const char* TOP_OBSTACLE     = BASE "obstacle-sensor";
 const char* TOP_STATUS       = BASE "crossing-status";
 const char* TOP_SETPOINT     = BASE "setpoint";
 const char* TOP_OVERRIDE     = BASE "override";
@@ -42,9 +53,9 @@ WiFiClientSecure net;
 PubSubClient mqtt(net);
 Servo barrier;
 
-enum State { OPEN, WARNING, LOWERING, SAFE, FAULT, RAISING };
+enum State { OPEN, WARNING, LOWERING, SAFE, BLOCKED, FAULT, RAISING };
 State state = OPEN;
-const char* stateName[] = { "OPEN", "WARNING", "LOWERING", "SAFE", "FAULT", "RAISING" };
+const char* stateName[] = { "OPEN", "WARNING", "LOWERING", "SAFE", "BLOCKED", "FAULT", "RAISING" };
 
 int cycleNo = 0;
 int warningS = 8;   // Default warning time (seconds)
@@ -57,6 +68,14 @@ unsigned long lastBlinkMs  = 0;
 unsigned long lastMqttTry  = 0;
 bool ledPhase = false;
 bool jamPrinted = false;
+
+unsigned long lastObsSampleMs = 0;
+unsigned long lastObsPubMs    = 0;
+float distBuf[OBSTACLE_AVG_N] = { 0 };
+int distIdx   = 0;
+int distCount = 0;
+float avgDistCm = TIMEOUT_DIST_CM;
+bool obstacle   = false;
 
 // ---------- Helpers ----------
 unsigned long nowTs() {
@@ -252,6 +271,49 @@ void updateServo() {
   }
 }
 
+void updateObstacleSensor() {
+  unsigned long now = millis();
+  if (now - lastObsSampleMs >= OBSTACLE_SAMPLE_MS) {
+    lastObsSampleMs = now;
+
+    digitalWrite(PIN_TRIG, LOW);
+    delayMicroseconds(2);
+    digitalWrite(PIN_TRIG, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(PIN_TRIG, LOW);
+
+    unsigned long dur = pulseIn(PIN_ECHO, HIGH, ECHO_TIMEOUT_US);
+    float distCm = (dur == 0) ? TIMEOUT_DIST_CM : (dur * 0.0343f / 2.0f);
+
+    distBuf[distIdx] = distCm;
+    distIdx = (distIdx + 1) % OBSTACLE_AVG_N;
+    if (distCount < OBSTACLE_AVG_N) distCount++;
+
+    float sum = 0.0f;
+    for (int i = 0; i < distCount; i++) sum += distBuf[i];
+    avgDistCm = sum / distCount;
+
+    bool newObstacle = (avgDistCm < OBSTACLE_CM);
+    if (newObstacle != obstacle) {
+      obstacle = newObstacle;
+      int rounded = (int)roundf(avgDistCm);
+      if (obstacle) {
+        Serial.printf("[cycle %d] OBSTACLE detected (avg %d cm)\n", cycleNo, rounded);
+      } else {
+        Serial.printf("[cycle %d] obstacle cleared (avg %d cm)\n", cycleNo, rounded);
+      }
+    }
+  }
+
+  if (now - lastObsPubMs >= OBSTACLE_PUB_MS) {
+    lastObsPubMs = now;
+    JsonDocument d;
+    d["distance_cm"] = (int)roundf(avgDistCm);
+    d["obstacle"] = obstacle;
+    publishJson(TOP_OBSTACLE, d, false);
+  }
+}
+
 // ---------- Setup ----------
 void setup() {
   Serial.begin(115200);
@@ -259,6 +321,9 @@ void setup() {
   pinMode(PIN_LED2, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_JAM, INPUT_PULLUP);
+  pinMode(PIN_TRIG, OUTPUT);
+  pinMode(PIN_ECHO, INPUT);
+  digitalWrite(PIN_TRIG, LOW);
 
   // Fail-safe startup: lights off, buzzer off, barrier up (OPEN)
   digitalWrite(PIN_LED1, LOW);
@@ -283,6 +348,7 @@ void loop() {
 
   updateLightsAndBuzzer();
   updateServo();
+  updateObstacleSensor();
 
   // WARNING -> LOWERING after warning_s
   if (state == WARNING && (millis() - stateStartMs) >= (unsigned long)warningS * 1000UL) {
@@ -290,17 +356,35 @@ void loop() {
     setState(LOWERING);
     publishBarrier("moving");
   } else if (state == LOWERING) {
-    // LOWERING -> SAFE (if down confirmed) or FAULT (if timeout_s expires)
+    // LOWERING -> SAFE / BLOCKED (if down confirmed) or FAULT (if timeout_s expires)
     if (isBarrierDown()) {
-      Serial.printf("[cycle %d] DECISION: barrier confirmed down -> SAFE\n", cycleNo);
       publishBarrier("down");
-      setState(SAFE);
-      publishStatus("safe");
+      if (obstacle) {
+        Serial.printf("[cycle %d] DECISION: barrier down + obstacle -> BLOCKED\n", cycleNo);
+        setState(BLOCKED);
+        publishStatus("fault", "obstacle_on_track");
+      } else {
+        Serial.printf("[cycle %d] DECISION: barrier confirmed down -> SAFE\n", cycleNo);
+        setState(SAFE);
+        publishStatus("safe");
+      }
     } else if ((millis() - stateStartMs) >= (unsigned long)timeoutS * 1000UL) {
       Serial.printf("[cycle %d] DECISION: barrier timeout (jam=%s) -> FAULT\n",
                     cycleNo, isJammed() ? "ON" : "OFF");
       setState(FAULT);
       publishStatus("fault", "barrier_timeout");
+    }
+  } else if (state == SAFE) {
+    if (obstacle) {
+      Serial.printf("[cycle %d] DECISION: obstacle appeared in SAFE -> BLOCKED\n", cycleNo);
+      setState(BLOCKED);
+      publishStatus("fault", "obstacle_on_track");
+    }
+  } else if (state == BLOCKED) {
+    if (!obstacle) {
+      Serial.printf("[cycle %d] DECISION: obstacle cleared in BLOCKED -> SAFE\n", cycleNo);
+      setState(SAFE);
+      publishStatus("safe");
     }
   } else if (state == RAISING && servoAngle >= ANGLE_UP) {
     // RAISING -> OPEN once barrier reaches 90 deg

@@ -150,7 +150,7 @@ void ensureMqtt() {
     mqtt.publish(TOP_TRACK_ONLINE, "online", true);
     mqtt.subscribe(TOP_STATUS, 1);
     mqtt.subscribe(TOP_CROSS_ONLINE, 1);
-    setSignal(false, "startup");
+    setSignal(false, "connected");
   } else {
     Serial.printf("failed, rc=%d\n", mqtt.state());
   }
@@ -172,7 +172,7 @@ void setup() {
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(512);
-  mqtt.setKeepAlive(15);
+  mqtt.setKeepAlive(60);
   Serial.println("Track unit ready. Keys: A = sensor A, B = sensor B, X = exit sensor");
 }
 
@@ -209,7 +209,7 @@ void loop() {
 
       JsonDocument t;
       t["event"] = "approach";
-      t["speed"] = (int)(speed * 3.6);
+      t["speed"] = lround(speed * 3.6);
       t["eta"] = eta;
       publishJson(TOP_TRAIN, t);
 

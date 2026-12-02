@@ -253,7 +253,7 @@ void setup() {
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(512);
-  mqtt.setKeepAlive(15);
+  mqtt.setKeepAlive(60);
   Serial.println("Crossing unit ready (OPEN, barrier UP). Slide JAM switch to test fault.");
 }
 
